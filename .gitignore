@@ -1,0 +1,17 @@
+# Credenciales
+.env
+
+# Base de datos SQLite
+*.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# OS
+.DS_Store
+Thumbs.db
