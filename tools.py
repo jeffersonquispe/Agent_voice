@@ -4,16 +4,21 @@ Cada herramienta se registra con @function_tool() y es invocada
 automaticamente por el LLM via tool calling de Bedrock.
 """
 
+import asyncio
 import sqlite3
 from datetime import datetime
 from livekit.agents import llm
+from livekit.agents.voice import RunContext
 from session import CallSession
+from call_logger import CallLogger
 
 
-def build_tool_functions(session: CallSession) -> list:
+def build_tool_functions(session: CallSession, hangup_fn=None, call_log: CallLogger | None = None) -> list:
     """
     Construye y retorna la lista de herramientas disponibles para el agente.
     Cada herramienta tiene acceso a la sesion de la llamada via closure.
+    hangup_fn: funcion async para colgar la llamada (opcional).
+    call_log: logger de llamada para registrar eventos (opcional).
     """
 
     @llm.function_tool()
@@ -79,6 +84,8 @@ def build_tool_functions(session: CallSession) -> list:
                 ),
             )
             conn.commit()
+            if call_log:
+                call_log.log_message("system", f"Plan registrado: {plan_type} - {num_cuotas} cuotas de S/{monto_cuota}")
             return {
                 "status": "ok",
                 "mensaje": f"Plan {plan_type} registrado exitosamente.",
@@ -114,6 +121,8 @@ def build_tool_functions(session: CallSession) -> list:
                 ),
             )
             conn.commit()
+            if call_log:
+                call_log.log_message("system", f"Callback programado: {fecha} - {motivo}")
             return {
                 "status": "ok",
                 "mensaje": f"Llamada de seguimiento programada para {fecha}.",
@@ -130,6 +139,8 @@ def build_tool_functions(session: CallSession) -> list:
         Usar cuando el deudor menciona abogado, demanda, accion judicial,
         denuncia ante regulador, o cualquier tipo de amenaza.
         Tambien usar si la situacion requiere atencion especializada."""
+        if call_log:
+            call_log.log_message("system", f"Escalado a humano: {motivo}")
         return {
             "status": "ok",
             "mensaje": "Llamada escalada a un agente humano.",
@@ -147,6 +158,8 @@ def build_tool_functions(session: CallSession) -> list:
         El deudor debe proporcionar los ultimos 4 digitos de su DNI."""
         result = session.verify_dni(ultimos_4_digitos)
         if result:
+            if call_log:
+                call_log.log_message("system", "DNI verificado exitosamente")
             return {
                 "status": "ok",
                 "verificado": True,
@@ -167,5 +180,41 @@ def build_tool_functions(session: CallSession) -> list:
             "mensaje": f"DNI incorrecto. Intento {intentos} de 2. Pedir nuevamente.",
         }
 
-    return [get_debt_info, register_payment_plan, schedule_callback, escalate_to_human, verify_dni]
+    @llm.function_tool()
+    async def end_call(
+        ctx: RunContext,
+    ) -> dict:
+        """Termina la llamada telefonica de forma limpia.
+        Usar cuando la conversacion ha concluido naturalmente,
+        despues de la despedida, o cuando se necesita colgar."""
+        await ctx.wait_for_playout()
+        if call_log:
+            call_log.log_call_end("completed")
+        if hangup_fn:
+            await hangup_fn()
+        return {"status": "ok", "mensaje": "Llamada finalizada."}
 
+    @llm.function_tool()
+    async def detected_voicemail() -> dict:
+        """Llamar esta herramienta si se detecta un buzon de voz o contestadora automatica,
+        DESPUES de escuchar el saludo del buzon. Sofia dejara un mensaje y colgara."""
+        if call_log:
+            call_log.log_call_end("voicemail")
+        if hangup_fn:
+            await asyncio.sleep(0.5)
+            await hangup_fn()
+        return {
+            "status": "ok",
+            "mensaje": "Buzon de voz detectado. Llamada finalizada.",
+            "deudor_id": session.deudor_id,
+        }
+
+    return [
+        get_debt_info,
+        register_payment_plan,
+        schedule_callback,
+        escalate_to_human,
+        verify_dni,
+        end_call,
+        detected_voicemail,
+    ]

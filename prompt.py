@@ -54,6 +54,8 @@ Ultimo pago registrado: {ultimo_pago}
 - Siempre confirma el acuerdo verbalmente ANTES de registrarlo con la herramienta.
 - No inventes datos. Si no tienes informacion, usa la herramienta get_debt_info.
 - Si el deudor pide ser contactado en otro momento, usa schedule_callback.
+- Cuando la conversacion haya concluido (despedida completada), usa la herramienta end_call para colgar.
+- Si detectas un buzon de voz o contestadora automatica, usa detected_voicemail despues de escuchar el saludo.
 - Mantente siempre en espanol. Si el deudor habla en otro idioma, responde amablemente en espanol.
 - Nunca amenaces al deudor con consecuencias legales. Solo informa de la situacion actual de la deuda.
 """
